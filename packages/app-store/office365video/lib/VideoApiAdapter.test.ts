@@ -96,6 +96,32 @@ describe("token refresh", () => {
     );
     expect(OUTLOOK_TENANT_ID).not.toBe("common");
   });
+
+  test("refreshes an external host's Teams token at their tenant with the external app", async () => {
+    vi.stubEnv("MS_GRAPH_EXTERNAL_CLIENT_ID", "external-client-id");
+    vi.stubEnv("MS_GRAPH_EXTERNAL_CLIENT_SECRET", "external-client-secret");
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    VideoApiAdapter({
+      ...testCredential,
+      teamId: null,
+      key: {
+        ...testCredential.key,
+        refresh_token: "refresh-token",
+        lia_ms_tenant_id: "11111111-2222-3333-4444-555555555555",
+      },
+    });
+
+    await oauthManagerOptions.current?.fetchNewTokenObject({ refreshToken: "refresh-token" });
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(
+      "https://login.microsoftonline.com/11111111-2222-3333-4444-555555555555/oauth2/v2.0/token"
+    );
+    expect((init.body as URLSearchParams).get("client_id")).toBe("external-client-id");
+    vi.unstubAllEnvs();
+  });
 });
 
 describe("createMeeting", () => {

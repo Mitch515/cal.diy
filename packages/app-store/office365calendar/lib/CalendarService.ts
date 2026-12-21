@@ -1,6 +1,10 @@
 import { MSTeamsLocationType } from "@calcom/app-store/constants";
 import dayjs from "@calcom/dayjs";
-import { OUTLOOK_TENANT_ID } from "@calcom/features/auth/lib/outlook";
+import {
+  getExternalMicrosoftApp,
+  getExternalMicrosoftTokenTenant,
+  OUTLOOK_TENANT_ID,
+} from "@calcom/features/auth/lib/outlook";
 import { triggerDelegationCredentialErrorWebhook } from "@calcom/features/webhooks/lib/triggerDelegationCredentialErrorWebhook";
 import { getLocation, getRichDescriptionHTML } from "@calcom/lib/CalEventParser";
 import {
@@ -176,7 +180,8 @@ class Office365CalendarService implements Calendar {
       return `https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/token`;
     }
 
-    return `https://login.microsoftonline.com/${OUTLOOK_TENANT_ID}/oauth2/v2.0/token`;
+    const externalTenantId = getExternalMicrosoftTokenTenant(this.credential.key);
+    return `https://login.microsoftonline.com/${externalTenantId ?? OUTLOOK_TENANT_ID}/oauth2/v2.0/token`;
   }
 
   private async getAuthCredentials(isDelegated: boolean) {
@@ -197,6 +202,7 @@ class Office365CalendarService implements Calendar {
       return { client_id, client_secret };
     }
 
+    if (getExternalMicrosoftTokenTenant(this.credential.key)) return getExternalMicrosoftApp();
     return getOfficeAppKeys();
   }
 
