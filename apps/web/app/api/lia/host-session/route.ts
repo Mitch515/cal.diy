@@ -1,8 +1,13 @@
 import { createHmac, randomUUID } from "node:crypto";
 import process from "node:process";
 import getAppKeysFromSlug from "@calcom/app-store/_utils/getAppKeysFromSlug";
-import { getOutlookTenantId } from "@calcom/features/auth/lib/outlook";
+import {
+  getExternalMicrosoftApp,
+  getExternalMicrosoftHost,
+  getOutlookTenantId,
+} from "@calcom/features/auth/lib/outlook";
 import { MICROSOFT_CALENDAR_AND_TEAMS_SCOPES, WEBAPP_URL, WEBAPP_URL_FOR_OAUTH } from "@calcom/lib/constants";
+import logger from "@calcom/lib/logger";
 import prisma from "@calcom/prisma";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
@@ -67,7 +72,26 @@ export async function GET(req: NextRequest) {
   }
 
   // Single use: consume the token before establishing the session.
-  await prisma.verificationToken.delete({ where: { id: record.id } }).catch(() => undefined);
+  await prisma.verificationToken.delete({ where: { id: record.id } });
+
+  // An emailed invitation must not grant a Cal login. Bind this browser only to the
+  // Microsoft callback, even when two advisors open their links in the same browser.
+  if (getExternalMicrosoftHost(user.email)) {
+    const target = new URL(await resolveConnectTarget(user.id, user.email, secret));
+    const state = target.searchParams.get("state");
+    if (!state) return NextResponse.redirect(new URL("/lia/connected?error=setup", WEBAPP_URL));
+    const maxAge = 900;
+    const token = await encode({ secret, salt: state, maxAge, token: { id: user.id, email: user.email } });
+    const res = NextResponse.redirect(target, { status: 302 });
+    res.cookies.set(state, token, {
+      httpOnly: true,
+      secure: WEBAPP_URL.startsWith("https:"),
+      sameSite: "lax",
+      path: "/api/integrations/office365calendar/callback",
+      maxAge,
+    });
+    return res;
+  }
 
   const sessionToken = await encode({
     secret,
@@ -106,8 +130,10 @@ export async function GET(req: NextRequest) {
 /**
  * Build Microsoft's OAuth consent URL inline, with the nonce-signed `state`
  * the callback requires, and a same-origin `returnTo` success page so the host
- * never lands in the Cal.diy app shell. A configuration failure falls back to
- * the standard connect screen.
+ * never lands in the Cal.diy app shell. Hosts listed in MS_GRAPH_EXTERNAL_HOSTS
+ * consent through the external app at their own tenant; the callback binds the
+ * result to that tenant and mailbox. A configuration failure falls back to the
+ * standard connect screen.
  */
 export async function resolveConnectTarget(
   userId: number,
@@ -117,30 +143,38 @@ export async function resolveConnectTarget(
 ): Promise<string> {
   const fallback = new URL("/apps/installed/calendar", WEBAPP_URL).toString();
   try {
-    const appKeys = await getAppKeys("office365-calendar");
+    const external = getExternalMicrosoftHost(userEmail);
+    const appKeys = external ? getExternalMicrosoftApp() : await getAppKeys("office365-calendar");
     const clientId = typeof appKeys.client_id === "string" ? appKeys.client_id : "";
     if (!clientId) return fallback;
+    const scopes = external
+      ? ["openid", ...MICROSOFT_CALENDAR_AND_TEAMS_SCOPES]
+      : MICROSOFT_CALENDAR_AND_TEAMS_SCOPES;
     const nonce = randomUUID();
     const nonceHash = createHmac("sha256", secret).update(`${nonce}:${userId}`).digest("hex");
     const returnTo = new URL("/lia/connected", WEBAPP_URL).toString();
-    const state = JSON.stringify({
-      returnTo,
-      onErrorReturnTo: returnTo,
-      fromApp: false,
-      nonce,
-      nonceHash,
-    });
+    const state = external
+      ? `lia-advisor-${nonce}`
+      : JSON.stringify({
+          returnTo,
+          onErrorReturnTo: returnTo,
+          fromApp: false,
+          nonce,
+          nonceHash,
+        });
     const params = new URLSearchParams({
       response_type: "code",
-      scope: MICROSOFT_CALENDAR_AND_TEAMS_SCOPES.join(" "),
+      scope: scopes.join(" "),
       client_id: clientId,
       prompt: "select_account",
-      login_hint: userEmail,
+      login_hint: external?.mailbox ?? userEmail,
       redirect_uri: `${WEBAPP_URL_FOR_OAUTH}/api/integrations/office365calendar/callback`,
       state,
     });
-    return `https://login.microsoftonline.com/${getOutlookTenantId()}/oauth2/v2.0/authorize?${params.toString()}`;
-  } catch {
+    const tenantId = external?.tenantId ?? getOutlookTenantId();
+    return `https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/authorize?${params.toString()}`;
+  } catch (error) {
+    logger.error("LIA host-session could not build the Microsoft consent URL", { userId, error });
     return fallback;
   }
 }

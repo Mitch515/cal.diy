@@ -1,16 +1,28 @@
-// Minimal standalone "calendar connected" page for the LIA host-onboarding flow.
-// The Microsoft OAuth callback redirects here (returnTo) so the host lands on a
-// clean confirmation instead of the Cal.diy app shell. No app chrome, no data,
-// no auth dependency — just a self-contained confirmation.
-
-export const dynamic = "force-static";
+// Minimal standalone page for the LIA host-onboarding flow. The Microsoft OAuth
+// callback redirects here for success (returnTo) and failure (onErrorReturnTo,
+// with ?error=), so the host never sees "connected" when nothing was saved.
+// No app chrome, no data, no auth dependency.
 
 export const metadata = {
-  title: "Calendar connected",
+  title: "Calendar setup",
   robots: { index: false, follow: false },
 };
 
-export default function LiaCalendarConnectedPage() {
+const ERROR_MESSAGES: Record<string, string> = {
+  consent:
+    "Microsoft didn’t grant access. If you saw an approval request, your IT team will need to approve the app. Otherwise, reopen the link and sign in with your work account.",
+  microsoft_account_mismatch:
+    "The Microsoft account you signed in with isn’t the one this setup link was for. Open the link again and sign in with the work address it was sent to.",
+};
+
+export default async function LiaCalendarConnectedPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string | string[] }>;
+}) {
+  const { error } = await searchParams;
+  const errorCode = Array.isArray(error) ? error[0] : error;
+  const failed = Boolean(errorCode);
   return (
     <div
       style={{
@@ -39,19 +51,25 @@ export default function LiaCalendarConnectedPage() {
             height: 52,
             margin: "0 auto 18px",
             borderRadius: "50%",
-            background: "#def0ea",
-            color: "#00665f",
+            background: failed ? "#fbe4e2" : "#def0ea",
+            color: failed ? "#a3332b" : "#00665f",
             display: "grid",
             placeItems: "center",
             fontSize: 26,
             fontWeight: 700,
           }}>
-          ✓
+          {failed ? "!" : "✓"}
         </div>
-        <h1 style={{ margin: "0 0 10px", fontSize: 22, color: "#004643" }}>Your calendar is connected</h1>
+        <h1 style={{ margin: "0 0 10px", fontSize: 22, color: "#004643" }}>
+          {failed ? "Your calendar isn’t connected yet" : "Your calendar is connected"}
+        </h1>
         <p style={{ margin: 0, fontSize: 15, lineHeight: 1.55, color: "#45555c" }}>
-          You&rsquo;re all set — you can close this tab. Booked discovery calls will now land directly on your
-          calendar, and your availability is kept in sync automatically.
+          {failed
+            ? ((errorCode && Object.hasOwn(ERROR_MESSAGES, errorCode)
+                ? ERROR_MESSAGES[errorCode]
+                : undefined) ??
+              "Something went wrong while connecting your calendar. Open the setup link again, or reply to the person who sent it.")
+            : "You’re all set — you can close this tab. Booked discovery calls will now land directly on your calendar, and your availability is kept in sync automatically."}
         </p>
       </div>
     </div>
