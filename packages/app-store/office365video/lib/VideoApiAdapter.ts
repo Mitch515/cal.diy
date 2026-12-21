@@ -1,4 +1,8 @@
-import { OUTLOOK_TENANT_ID } from "@calcom/features/auth/lib/outlook";
+import {
+  getExternalMicrosoftApp,
+  getExternalMicrosoftTokenTenant,
+  OUTLOOK_TENANT_ID,
+} from "@calcom/features/auth/lib/outlook";
 import { triggerDelegationCredentialErrorWebhook } from "@calcom/features/webhooks/lib/triggerDelegationCredentialErrorWebhook";
 import {
   CalendarAppDelegationCredentialConfigurationError,
@@ -78,7 +82,9 @@ const TeamsVideoApiAdapter = (credential: CredentialForCalendarServiceWithTenant
             client_id: credential?.delegatedTo?.serviceAccountKey?.client_id,
             client_secret: credential?.delegatedTo?.serviceAccountKey?.private_key,
           }
-        : await getO365VideoAppKeys();
+        : getExternalMicrosoftTokenTenant(credential.key)
+          ? getExternalMicrosoftApp()
+          : await getO365VideoAppKeys();
 
       if (isDelegated && (!credentials.client_id || !credentials.client_secret)) {
         const error = new CalendarAppDelegationCredentialConfigurationError(
@@ -140,7 +146,8 @@ const TeamsVideoApiAdapter = (credential: CredentialForCalendarServiceWithTenant
       return `https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/token`;
     }
 
-    return `https://login.microsoftonline.com/${OUTLOOK_TENANT_ID}/oauth2/v2.0/token`;
+    const externalTenantId = getExternalMicrosoftTokenTenant(credential.key);
+    return `https://login.microsoftonline.com/${externalTenantId ?? OUTLOOK_TENANT_ID}/oauth2/v2.0/token`;
   }
 
   const translateEvent = (event: CalendarEvent) => {

@@ -266,30 +266,29 @@ describe("Outlook event times across a daylight saving change", () => {
     return { start, end };
   }
 
-  // Booking 136: made on Fri 30 Oct (CDT) for Tue 3 Nov 4:00 PM ET (CST). Exchange read
-  // "America/Winnipeg" at the booking day's -05:00 and stored 20:00Z instead of 21:00Z.
+  // Use a historical Winnipeg transition that both older and newer tzdata releases agree on.
   it("names the zone so Outlook applies the meeting day's offset, booked in October for November", async () => {
     expect(
       await createdTimes(
         "America/Winnipeg",
-        "2026-10-30T14:11:39Z",
-        "2026-11-03T21:00:00Z",
-        "2026-11-03T21:30:00Z"
+        "2025-10-30T14:11:39Z",
+        "2025-11-03T21:00:00Z",
+        "2025-11-03T21:30:00Z"
       )
     ).toEqual({
-      start: { dateTime: "2026-11-03T15:00:00", timeZone: "Central Standard Time" },
-      end: { dateTime: "2026-11-03T15:30:00", timeZone: "Central Standard Time" },
+      start: { dateTime: "2025-11-03T15:00:00", timeZone: "Central Standard Time" },
+      end: { dateTime: "2025-11-03T15:30:00", timeZone: "Central Standard Time" },
     });
     expect(
       await createdTimes(
         "America/New_York",
-        "2026-10-30T14:11:39Z",
-        "2026-11-03T21:00:00Z",
-        "2026-11-03T21:30:00Z"
+        "2025-10-30T14:11:39Z",
+        "2025-11-03T21:00:00Z",
+        "2025-11-03T21:30:00Z"
       )
     ).toEqual({
-      start: { dateTime: "2026-11-03T16:00:00", timeZone: "Eastern Standard Time" },
-      end: { dateTime: "2026-11-03T16:30:00", timeZone: "Eastern Standard Time" },
+      start: { dateTime: "2025-11-03T16:00:00", timeZone: "Eastern Standard Time" },
+      end: { dateTime: "2025-11-03T16:30:00", timeZone: "Eastern Standard Time" },
     });
   });
 
